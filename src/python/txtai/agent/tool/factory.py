@@ -17,6 +17,7 @@ from .bash import BashTool
 from .edit import EditTool
 from .embeddings import EmbeddingsTool
 from .function import FunctionTool
+from .gis import GISTool
 from .glob import GlobTool
 from .grep import GrepTool
 from .read import ReadTool
@@ -34,6 +35,7 @@ class ToolFactory:
     DEFAULTS = {
         "bash": BashTool(),
         "edit": EditTool(),
+        "gis": GISTool(),
         "glob": GlobTool(),
         "grep": GrepTool(),
         "python": PythonInterpreterTool(),
