@@ -1,0 +1,460 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
+  <title>Lauren — Conference Intelligence</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            brand: { DEFAULT: '#0f172a', light: '#1e293b', accent: '#6366f1' }
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; }
+    .card { background: white; border-radius: 1.25rem; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+    textarea { resize: none; }
+    .tag { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+    details summary { cursor: pointer; list-style: none; }
+    details summary::-webkit-details-marker { display: none; }
+  </style>
+</head>
+<body class="bg-slate-50 min-h-screen">
+
+<div id="app"></div>
+
+<script type="module">
+// ── Storage helpers ────────────────────────────────────────────────
+const STORE_KEY = 'ci_sessions';
+
+function loadSessions() {
+  try { return JSON.parse(localStorage.getItem(STORE_KEY)) || []; }
+  catch { return []; }
+}
+
+function saveSessions(sessions) {
+  localStorage.setItem(STORE_KEY, JSON.stringify(sessions));
+}
+
+function newSession(event, sessionName) {
+  return {
+    id: Date.now(),
+    timestamp: new Date().toISOString(),
+    event,
+    sessionName,
+    trends: '',
+    friction: '',
+    language: '',
+    people: '',
+    aiOpportunity: '',
+    followUp: '',
+  };
+}
+
+// ── Format session as plain text ───────────────────────────────────
+function formatSession(s) {
+  const date = new Date(s.timestamp).toLocaleString();
+  const lines = [
+    `━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━`,
+    `EVENT: ${s.event || '—'}`,
+    `SESSION: ${s.sessionName || '—'}`,
+    `CAPTURED: ${date}`,
+    `━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━`,
+    '',
+    `1. TRENDS — What's changing?`,
+    s.trends || '(nothing captured)',
+    '',
+    `2. FRICTION — What are people struggling with?`,
+    s.friction || '(nothing captured)',
+    '',
+    `3. LANGUAGE — Phrases people repeat`,
+    s.language || '(nothing captured)',
+    '',
+    `4. PEOPLE — Worth following up with`,
+    s.people || '(nothing captured)',
+    '',
+    `5. AI / SYSTEM OPPORTUNITY`,
+    s.aiOpportunity || '(nothing captured)',
+    '',
+    `6. FOLLOW-UP ACTION`,
+    s.followUp || '(nothing captured)',
+    '',
+  ];
+  return lines.join('\n');
+}
+
+function formatAllSessions(sessions) {
+  if (!sessions.length) return 'No sessions captured yet.';
+  return sessions.map(formatSession).join('\n');
+}
+
+// ── Build DOM from scratch (no React dep, works fully offline) ─────
+
+let sessions = loadSessions();
+let activeId = sessions.length ? sessions[sessions.length - 1].id : null;
+let view = 'capture'; // 'capture' | 'history' | 'export'
+
+function getActive() {
+  return sessions.find(s => s.id === activeId) || null;
+}
+
+function render() {
+  document.getElementById('app').innerHTML = '';
+  document.getElementById('app').appendChild(buildApp());
+  attachEvents();
+}
+
+function buildApp() {
+  const wrap = el('div', 'max-w-2xl mx-auto px-4 py-6 space-y-5');
+
+  // ── Header ──────────────────────────────────────────────────────
+  const header = el('div', 'flex items-center justify-between');
+  const titleBlock = el('div', '');
+  titleBlock.appendChild(h('h1', 'text-2xl font-bold text-slate-900 tracking-tight', 'Lauren'));
+  titleBlock.appendChild(h('p', 'text-sm text-slate-500 font-medium', 'Conference Intelligence'));
+  header.appendChild(titleBlock);
+
+  const newBtn = button('+ New Session', 'bg-indigo-600 text-white text-sm px-4 py-2 rounded-2xl font-semibold', 'new-session');
+  header.appendChild(newBtn);
+  wrap.appendChild(header);
+
+  // ── Tab bar ─────────────────────────────────────────────────────
+  const tabBar = el('div', 'flex gap-1 bg-slate-200 p-1 rounded-2xl');
+  [['capture','Capture'], ['history','History'], ['export','Export All']].forEach(([v, label]) => {
+    const t = el('button', `flex-1 py-2 rounded-xl text-sm font-semibold transition-colors ${view === v ? 'bg-white shadow text-slate-900' : 'text-slate-500'}`, label);
+    t.dataset.tab = v;
+    tabBar.appendChild(t);
+  });
+  wrap.appendChild(tabBar);
+
+  if (view === 'capture') {
+    wrap.appendChild(buildCaptureView());
+  } else if (view === 'history') {
+    wrap.appendChild(buildHistoryView());
+  } else {
+    wrap.appendChild(buildExportView());
+  }
+
+  // ── Mission footer ───────────────────────────────────────────────
+  const footer = el('div', 'card bg-slate-900 p-5');
+  footer.appendChild(h('p', 'text-xs text-indigo-300 font-bold uppercase tracking-widest mb-1', 'Mission'));
+  footer.appendChild(h('p', 'text-sm text-slate-300 leading-relaxed',
+    'Do not try to solve every problem. Capture repeated patterns. Repeated complaints become monetizable opportunities.'));
+  wrap.appendChild(footer);
+
+  return wrap;
+}
+
+function buildCaptureView() {
+  const frag = document.createDocumentFragment();
+
+  const s = getActive();
+
+  if (!s) {
+    const empty = el('div', 'card p-8 text-center');
+    empty.appendChild(h('p', 'text-slate-400 text-sm', 'No session yet. Tap "+ New Session" to begin.'));
+    frag.appendChild(empty);
+    return frag;
+  }
+
+  // Session meta card
+  const meta = el('div', 'card p-4 space-y-3');
+  meta.appendChild(h('p', 'text-xs font-bold text-indigo-600 uppercase tracking-widest', 'Active Session'));
+
+  const row = el('div', 'grid grid-cols-2 gap-3');
+  row.appendChild(labeledInput('Event', 'event-name', s.event, 'IBVA, Regional Conf...'));
+  row.appendChild(labeledInput('Session / Moment', 'session-name', s.sessionName, 'Panel, hallway, lunch...'));
+  meta.appendChild(row);
+
+  const ts = el('p', 'text-xs text-slate-400');
+  ts.textContent = new Date(s.timestamp).toLocaleString();
+  meta.appendChild(ts);
+
+  frag.appendChild(meta);
+
+  // Capture boxes
+  const BOXES = [
+    { key: 'trends',        num: 1, title: 'Trends',                color: 'bg-blue-50 text-blue-700',
+      prompt: "What's changing? Seller concerns, financing shifts, buyer behavior, valuation pressure, AI adoption, staffing issues." },
+    { key: 'friction',      num: 2, title: 'Friction',              color: 'bg-red-50 text-red-700',
+      prompt: "What are people struggling with? Follow-up, CRM, buyer qualification, marketing packages, NDAs, information overload." },
+    { key: 'language',      num: 3, title: 'Language',              color: 'bg-amber-50 text-amber-700',
+      prompt: 'What phrases do people repeat? These become content hooks, speaking topics, and marketing language.' },
+    { key: 'people',        num: 4, title: 'People',                color: 'bg-green-50 text-green-700',
+      prompt: 'Who is sharp, trusted, future-focused, or worth following up with?' },
+    { key: 'aiOpportunity', num: 5, title: 'AI / System Opportunity', color: 'bg-purple-50 text-purple-700',
+      prompt: 'What could be improved with templates, automation, AI, or better organization?' },
+    { key: 'followUp',      num: 6, title: 'Follow-Up Action',      color: 'bg-slate-100 text-slate-700',
+      prompt: 'Who needs a message? What should be posted? What to save for later?' },
+  ];
+
+  BOXES.forEach(({ key, num, title, color, prompt }) => {
+    const card = el('div', 'card p-5 space-y-2');
+    const hdr = el('div', 'flex items-center gap-2');
+    const badge = el('span', `tag ${color}`, `${num}`);
+    hdr.appendChild(badge);
+    hdr.appendChild(h('h2', 'font-bold text-slate-900', title));
+    card.appendChild(hdr);
+    card.appendChild(h('p', 'text-xs text-slate-500 leading-relaxed', prompt));
+    const ta = el('textarea',
+      'w-full mt-1 rounded-xl border border-slate-200 p-3 text-sm text-slate-800 bg-slate-50 focus:outline-none focus:ring-2 focus:ring-indigo-400 min-h-[100px]');
+    ta.placeholder = 'Quick notes here...';
+    ta.value = s[key] || '';
+    ta.dataset.field = key;
+    card.appendChild(ta);
+    frag.appendChild(card);
+  });
+
+  // Copy session button
+  const copyBtn = button('Copy This Session', 'w-full bg-indigo-600 text-white py-3 rounded-2xl font-semibold text-sm mt-1', 'copy-session');
+  frag.appendChild(copyBtn);
+
+  return frag;
+}
+
+function buildHistoryView() {
+  const frag = document.createDocumentFragment();
+
+  if (!sessions.length) {
+    const empty = el('div', 'card p-8 text-center');
+    empty.appendChild(h('p', 'text-slate-400 text-sm', 'No sessions yet.'));
+    frag.appendChild(empty);
+    return frag;
+  }
+
+  [...sessions].reverse().forEach(s => {
+    const card = el('details', 'card p-4');
+    card.dataset.sessionId = s.id;
+
+    const summary = el('summary', 'flex items-center justify-between');
+    const left = el('div', '');
+    left.appendChild(h('p', 'font-semibold text-slate-900 text-sm', s.sessionName || '(untitled session)'));
+    left.appendChild(h('p', 'text-xs text-slate-400', `${s.event || '—'}  ·  ${new Date(s.timestamp).toLocaleString()}`));
+    summary.appendChild(left);
+    const chevron = h('span', 'text-slate-400 text-xs font-bold', '▼');
+    summary.appendChild(chevron);
+    card.appendChild(summary);
+
+    const body = el('div', 'mt-4 space-y-3');
+    const formatted = el('pre', 'text-xs text-slate-700 whitespace-pre-wrap bg-slate-50 rounded-xl p-3 leading-relaxed');
+    formatted.textContent = formatSession(s);
+    body.appendChild(formatted);
+
+    const btnRow = el('div', 'flex gap-2 mt-3');
+    const copyBtn = button('Copy', 'flex-1 bg-indigo-100 text-indigo-700 py-2 rounded-xl text-sm font-semibold', 'copy-session-history');
+    copyBtn.dataset.sessionId = s.id;
+    const delBtn = button('Delete', 'flex-1 bg-red-50 text-red-600 py-2 rounded-xl text-sm font-semibold', 'delete-session');
+    delBtn.dataset.sessionId = s.id;
+    btnRow.appendChild(copyBtn);
+    btnRow.appendChild(delBtn);
+    body.appendChild(btnRow);
+
+    card.appendChild(body);
+    frag.appendChild(card);
+  });
+
+  return frag;
+}
+
+function buildExportView() {
+  const frag = document.createDocumentFragment();
+
+  const card = el('div', 'card p-5 space-y-4');
+  card.appendChild(h('p', 'text-xs font-bold text-indigo-600 uppercase tracking-widest', 'All Sessions Export'));
+  card.appendChild(h('p', 'text-xs text-slate-500', `${sessions.length} session(s) captured. Copy and paste into Notion, OneNote, email, or text.`));
+
+  const ta = el('textarea',
+    'w-full rounded-xl border border-slate-200 p-3 text-xs text-slate-700 bg-slate-50 font-mono leading-relaxed min-h-[300px]');
+  ta.value = formatAllSessions(sessions);
+  ta.readOnly = true;
+  card.appendChild(ta);
+
+  const btnRow = el('div', 'flex flex-col gap-2 sm:flex-row');
+  btnRow.appendChild(button('Copy All to Clipboard', 'flex-1 bg-indigo-600 text-white py-3 rounded-2xl font-semibold text-sm', 'copy-all'));
+  btnRow.appendChild(button('Download as .txt', 'flex-1 bg-slate-900 text-white py-3 rounded-2xl font-semibold text-sm', 'download-txt'));
+
+  // Synthesis prompt section
+  const synthCard = el('div', 'card bg-indigo-50 p-4 space-y-2 mt-2');
+  synthCard.appendChild(h('p', 'text-xs font-bold text-indigo-800 uppercase tracking-widest', 'AI Synthesis Prompt'));
+  synthCard.appendChild(h('p', 'text-xs text-indigo-700 leading-relaxed',
+    'Copy your export above, then paste it into Claude or ChatGPT with this prompt:'));
+  const promptBox = el('div',
+    'bg-white rounded-xl border border-indigo-200 p-3 text-xs text-indigo-900 font-mono leading-relaxed cursor-pointer');
+  promptBox.id = 'synthesis-prompt';
+  promptBox.textContent = [
+    'You are a business intelligence analyst for a real estate professional.',
+    'Analyze these conference notes and identify:',
+    '1. Top 3 repeated friction points (ranked by frequency)',
+    '2. Top 3 repeated phrases that could become content hooks',
+    '3. Top 3 trends worth tracking',
+    '4. One high-priority follow-up action',
+    '5. One AI/automation opportunity with the highest leverage',
+    '',
+    'Be specific. Use exact quotes from the notes. Keep each point to 2 sentences max.',
+  ].join('\n');
+  promptBox.title = 'Click to copy this prompt';
+  synthCard.appendChild(promptBox);
+  synthCard.appendChild(h('p', 'text-xs text-indigo-500 italic', 'Click the box above to copy the prompt.'));
+
+  card.appendChild(btnRow);
+  card.appendChild(synthCard);
+  frag.appendChild(card);
+
+  return frag;
+}
+
+// ── Event delegation ───────────────────────────────────────────────
+function attachEvents() {
+  document.addEventListener('click', handleClick, { once: true });
+  document.addEventListener('input', handleInput, { once: true });
+}
+
+// Re-attach after re-render by using event delegation on the #app element
+document.getElementById('app').addEventListener('click', handleClick);
+document.getElementById('app').addEventListener('input', handleInput);
+
+function handleClick(e) {
+  // Tab switching
+  const tab = e.target.closest('[data-tab]');
+  if (tab) { view = tab.dataset.tab; render(); return; }
+
+  // New session
+  const newBtn = e.target.closest('[data-action="new-session"]');
+  if (newBtn) {
+    const active = getActive();
+    const eventName = active?.event || '';
+    const s = newSession(eventName, '');
+    sessions.push(s);
+    saveSessions(sessions);
+    activeId = s.id;
+    view = 'capture';
+    render();
+    return;
+  }
+
+  // Copy session (capture view)
+  if (e.target.closest('[data-action="copy-session"]')) {
+    const s = getActive();
+    if (s) copyToClipboard(formatSession(s), e.target.closest('[data-action="copy-session"]'));
+    return;
+  }
+
+  // Copy session (history view)
+  const copyHistBtn = e.target.closest('[data-action="copy-session-history"]');
+  if (copyHistBtn) {
+    const id = parseInt(copyHistBtn.dataset.sessionId);
+    const s = sessions.find(x => x.id === id);
+    if (s) copyToClipboard(formatSession(s), copyHistBtn);
+    return;
+  }
+
+  // Delete session
+  const delBtn = e.target.closest('[data-action="delete-session"]');
+  if (delBtn) {
+    if (!confirm('Delete this session?')) return;
+    const id = parseInt(delBtn.dataset.sessionId);
+    sessions = sessions.filter(s => s.id !== id);
+    if (activeId === id) activeId = sessions.length ? sessions[sessions.length - 1].id : null;
+    saveSessions(sessions);
+    render();
+    return;
+  }
+
+  // Copy all
+  if (e.target.closest('[data-action="copy-all"]')) {
+    copyToClipboard(formatAllSessions(sessions), e.target.closest('[data-action="copy-all"]'));
+    return;
+  }
+
+  // Download txt
+  if (e.target.closest('[data-action="download-txt"]')) {
+    const text = formatAllSessions(sessions);
+    const blob = new Blob([text], { type: 'text/plain' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `conference-intelligence-${new Date().toISOString().slice(0,10)}.txt`;
+    a.click();
+    URL.revokeObjectURL(url);
+    return;
+  }
+
+  // Copy synthesis prompt
+  if (e.target.id === 'synthesis-prompt') {
+    copyToClipboard(e.target.textContent, e.target);
+    return;
+  }
+}
+
+function handleInput(e) {
+  const ta = e.target.closest('textarea[data-field]');
+  if (ta) {
+    const s = getActive();
+    if (s) {
+      s[ta.dataset.field] = ta.value;
+      saveSessions(sessions);
+    }
+    return;
+  }
+
+  const input = e.target.closest('input');
+  if (input) {
+    const s = getActive();
+    if (!s) return;
+    if (input.id === 'event-name') s.event = input.value;
+    if (input.id === 'session-name') s.sessionName = input.value;
+    saveSessions(sessions);
+  }
+}
+
+// ── DOM helpers ────────────────────────────────────────────────────
+function el(tag, classes, text) {
+  const e = document.createElement(tag);
+  if (classes) e.className = classes;
+  if (text) e.textContent = text;
+  return e;
+}
+
+function h(tag, classes, text) { return el(tag, classes, text); }
+
+function button(text, classes, action) {
+  const b = el('button', classes, text);
+  b.dataset.action = action;
+  return b;
+}
+
+function labeledInput(label, id, value, placeholder) {
+  const wrap = el('div', '');
+  wrap.appendChild(h('label', 'text-xs font-semibold text-slate-600 block mb-1', label));
+  const input = document.createElement('input');
+  input.id = id;
+  input.type = 'text';
+  input.value = value || '';
+  input.placeholder = placeholder || '';
+  input.className = 'w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-400';
+  wrap.appendChild(input);
+  return wrap;
+}
+
+async function copyToClipboard(text, btn) {
+  try {
+    await navigator.clipboard.writeText(text);
+    const orig = btn.textContent;
+    btn.textContent = 'Copied!';
+    setTimeout(() => { btn.textContent = orig; }, 1800);
+  } catch {
+    prompt('Copy this text:', text);
+  }
+}
+
+// ── Init ───────────────────────────────────────────────────────────
+render();
+</script>
+</body>
+</html>
