@@ -7,6 +7,7 @@ from .factory import ToolFactory
 from .function import FunctionTool
 from .bash import BashTool
 from .edit import EditTool
+from .gis import GISTool
 from .glob import GlobTool
 from .grep import GrepTool
 from .read import ReadTool
