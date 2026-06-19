@@ -1,164 +1,314 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
-  <title>LandSearch — Parcel & Property Explorer</title>
-  <meta name="description" content="Interactive parcel and property data explorer. Search any address to see land boundaries, owner info, acreage, and county data.">
-
-  <!-- Leaflet -->
-  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
-  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-
-  <!-- Leaflet plugins -->
-  <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
-  <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css">
-  <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.Default.css">
-
-  <link rel="stylesheet" href="style.css">
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
+  <title>Lauren — Conference Intelligence</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            brand: { DEFAULT: '#0f172a', light: '#1e293b', accent: '#6366f1' }
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; }
+    .card { background: white; border-radius: 1.25rem; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+    textarea { resize: none; }
+    .tag { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+    details summary { cursor: pointer; list-style: none; }
+    details summary::-webkit-details-marker { display: none; }
+  </style>
 </head>
-<body>
-  <div id="app">
+<body class="bg-slate-50 min-h-screen">
+<div id="app"></div>
+<script type="module">
+const STORE_KEY = 'ci_sessions';
 
-    <!-- ── Header ── -->
-    <header id="header">
-      <div class="logo">
-        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
-          <polygon points="3 11 12 2 21 11 21 22 3 22"/>
-          <polyline points="9 22 9 16 15 16 15 22"/>
-        </svg>
-        LandSearch
-      </div>
+function loadSessions() {
+  try { return JSON.parse(localStorage.getItem(STORE_KEY)) || []; }
+  catch { return []; }
+}
+function saveSessions(sessions) {
+  localStorage.setItem(STORE_KEY, JSON.stringify(sessions));
+}
+function newSession(event, sessionName) {
+  return {
+    id: Date.now(),
+    timestamp: new Date().toISOString(),
+    event, sessionName,
+    trends: '', friction: '', language: '', people: '', aiOpportunity: '', followUp: '',
+  };
+}
+function formatSession(s) {
+  const date = new Date(s.timestamp).toLocaleString();
+  return [
+    `━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━`,
+    `EVENT: ${s.event || '—'}`,
+    `SESSION: ${s.sessionName || '—'}`,
+    `CAPTURED: ${date}`,
+    `━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━`,
+    '',
+    `1. TRENDS — What's changing?`, s.trends || '(nothing captured)', '',
+    `2. FRICTION — What are people struggling with?`, s.friction || '(nothing captured)', '',
+    `3. LANGUAGE — Phrases people repeat`, s.language || '(nothing captured)', '',
+    `4. PEOPLE — Worth following up with`, s.people || '(nothing captured)', '',
+    `5. AI / SYSTEM OPPORTUNITY`, s.aiOpportunity || '(nothing captured)', '',
+    `6. FOLLOW-UP ACTION`, s.followUp || '(nothing captured)', '',
+  ].join('\n');
+}
+function formatAllSessions(sessions) {
+  if (!sessions.length) return 'No sessions captured yet.';
+  return sessions.map(formatSession).join('\n');
+}
 
-      <div class="search-wrapper">
-        <div class="search-bar">
-          <svg class="search-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
-          </svg>
-          <input id="search-input" type="text" placeholder="Search address, city, APN, or coordinates…" autocomplete="off" spellcheck="false">
-          <button id="clear-search" class="clear-btn" title="Clear" aria-label="Clear search">✕</button>
-        </div>
-        <ul id="suggestions" class="suggestions hidden"></ul>
-      </div>
+let sessions = loadSessions();
+let activeId = sessions.length ? sessions[sessions.length - 1].id : null;
+let view = 'capture';
 
-      <div class="header-actions">
-        <button id="gps-btn" class="icon-btn" title="Find my location" aria-label="My location">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="9"/>
-            <line x1="12" y1="3" x2="12" y2="1"/><line x1="12" y1="23" x2="12" y2="21"/>
-            <line x1="3" y1="12" x2="1" y2="12"/><line x1="23" y1="12" x2="21" y2="12"/>
-          </svg>
-        </button>
-        <button id="settings-btn" class="icon-btn" title="Settings" aria-label="Settings">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <circle cx="12" cy="12" r="3"/>
-            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
-          </svg>
-        </button>
-      </div>
-    </header>
+function getActive() { return sessions.find(s => s.id === activeId) || null; }
 
-    <!-- ── Map ── -->
-    <div id="map-container">
-      <div id="map"></div>
+function render() {
+  document.getElementById('app').innerHTML = '';
+  document.getElementById('app').appendChild(buildApp());
+}
 
-      <!-- Layer switcher -->
-      <div id="layer-control">
-        <button class="layer-btn active" data-layer="satellite">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <circle cx="12" cy="12" r="2"/><path d="M16.24 7.76a6 6 0 0 1 0 8.49m-8.48-.01a6 6 0 0 1 0-8.49m11.31-2.82a10 10 0 0 1 0 14.14m-14.14 0a10 10 0 0 1 0-14.14"/>
-          </svg>
-          Satellite
-        </button>
-        <button class="layer-btn" data-layer="street">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>
-          </svg>
-          Street
-        </button>
-        <button class="layer-btn" data-layer="topo">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>
-          </svg>
-          Topo
-        </button>
-      </div>
+function buildApp() {
+  const wrap = el('div', 'max-w-2xl mx-auto px-4 py-6 space-y-5');
 
-      <!-- Zoom / GPS controls -->
-      <div id="map-controls">
-        <button id="zoom-in" class="map-ctrl-btn" aria-label="Zoom in">+</button>
-        <button id="zoom-out" class="map-ctrl-btn" aria-label="Zoom out">−</button>
-        <div class="map-ctrl-divider"></div>
-        <button id="locate-btn" class="map-ctrl-btn" aria-label="My location" title="My location">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <circle cx="12" cy="12" r="3"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2"/>
-          </svg>
-        </button>
-      </div>
+  const header = el('div', 'flex items-center justify-between');
+  const titleBlock = el('div', '');
+  titleBlock.appendChild(h('h1', 'text-2xl font-bold text-slate-900 tracking-tight', 'Lauren'));
+  titleBlock.appendChild(h('p', 'text-sm text-slate-500 font-medium', 'Conference Intelligence'));
+  header.appendChild(titleBlock);
+  header.appendChild(button('+ New Session', 'bg-indigo-600 text-white text-sm px-4 py-2 rounded-2xl font-semibold', 'new-session'));
+  wrap.appendChild(header);
 
-      <!-- Click hint -->
-      <div id="click-hint">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <path d="M4 4l16 16M4 20 20 4"/>
-        </svg>
-        Tap any location to explore property data
-      </div>
+  const tabBar = el('div', 'flex gap-1 bg-slate-200 p-1 rounded-2xl');
+  [['capture','Capture'],['history','History'],['export','Export All']].forEach(([v,label]) => {
+    const t = el('button', `flex-1 py-2 rounded-xl text-sm font-semibold transition-colors ${view===v?'bg-white shadow text-slate-900':'text-slate-500'}`, label);
+    t.dataset.tab = v;
+    tabBar.appendChild(t);
+  });
+  wrap.appendChild(tabBar);
 
-      <!-- Loading spinner -->
-      <div id="loading" class="hidden">
-        <div class="spinner"></div>
-        <span>Loading property data…</span>
-      </div>
-    </div>
+  if (view === 'capture') wrap.appendChild(buildCaptureView());
+  else if (view === 'history') wrap.appendChild(buildHistoryView());
+  else wrap.appendChild(buildExportView());
 
-    <!-- ── Property Sidebar ── -->
-    <aside id="sidebar" class="hidden">
-      <div class="sidebar-header">
-        <h2>Property Details</h2>
-        <button id="close-sidebar" class="icon-btn" aria-label="Close">✕</button>
-      </div>
-      <div id="property-content"></div>
-    </aside>
+  const footer = el('div', 'card bg-slate-900 p-5');
+  footer.appendChild(h('p', 'text-xs text-indigo-300 font-bold uppercase tracking-widest mb-1', 'Mission'));
+  footer.appendChild(h('p', 'text-sm text-slate-300 leading-relaxed', 'Do not try to solve every problem. Capture repeated patterns. Repeated complaints become monetizable opportunities.'));
+  wrap.appendChild(footer);
+  return wrap;
+}
 
-    <!-- ── Settings Panel ── -->
-    <div id="settings-panel" class="panel hidden">
-      <div class="panel-header">
-        <h3>Settings</h3>
-        <button id="close-settings" class="icon-btn">✕</button>
-      </div>
-      <div class="panel-body">
-        <div class="setting-group">
-          <label class="setting-label">Regrid API Key <span class="badge">Optional — unlocks owner data</span></label>
-          <input id="regrid-key" type="password" class="setting-input" placeholder="Enter your free Regrid API token…">
-          <p class="setting-hint">
-            Get a free key at <a href="https://regrid.com/api" target="_blank" rel="noopener">regrid.com/api</a>.
-            Enables real parcel boundaries, owner names, and APN data.
-          </p>
-        </div>
-        <div class="setting-group">
-          <label class="setting-label">Default Map Layer</label>
-          <select id="default-layer" class="setting-input">
-            <option value="satellite">Satellite</option>
-            <option value="street">Street</option>
-            <option value="topo">Topographic</option>
-          </select>
-        </div>
-        <div class="setting-group">
-          <label class="setting-label">Distance Unit</label>
-          <select id="unit-pref" class="setting-input">
-            <option value="imperial">Imperial (acres / miles)</option>
-            <option value="metric">Metric (hectares / km)</option>
-          </select>
-        </div>
-        <button id="save-settings" class="btn-primary">Save Settings</button>
-        <p id="settings-saved" class="save-msg hidden">✓ Saved</p>
-      </div>
-    </div>
+function buildCaptureView() {
+  const frag = document.createDocumentFragment();
+  const s = getActive();
+  if (!s) {
+    const empty = el('div', 'card p-8 text-center');
+    empty.appendChild(h('p', 'text-slate-400 text-sm', 'No session yet. Tap "+ New Session" to begin.'));
+    frag.appendChild(empty);
+    return frag;
+  }
+  const meta = el('div', 'card p-4 space-y-3');
+  meta.appendChild(h('p', 'text-xs font-bold text-indigo-600 uppercase tracking-widest', 'Active Session'));
+  const row = el('div', 'grid grid-cols-2 gap-3');
+  row.appendChild(labeledInput('Event', 'event-name', s.event, 'IBVA, Regional Conf...'));
+  row.appendChild(labeledInput('Session / Moment', 'session-name', s.sessionName, 'Panel, hallway, lunch...'));
+  meta.appendChild(row);
+  const ts = el('p', 'text-xs text-slate-400');
+  ts.textContent = new Date(s.timestamp).toLocaleString();
+  meta.appendChild(ts);
+  frag.appendChild(meta);
 
-    <!-- ── Overlay backdrop ── -->
-    <div id="backdrop" class="hidden"></div>
-  </div>
+  const BOXES = [
+    {key:'trends',      num:1, title:'Trends',                  color:'bg-blue-50 text-blue-700',   prompt:"What's changing? Seller concerns, financing shifts, buyer behavior, valuation pressure, AI adoption, staffing issues."},
+    {key:'friction',    num:2, title:'Friction',                color:'bg-red-50 text-red-700',     prompt:'What are people struggling with? Follow-up, CRM, buyer qualification, marketing packages, NDAs, information overload.'},
+    {key:'language',    num:3, title:'Language',                color:'bg-amber-50 text-amber-700', prompt:'What phrases do people repeat? These become content hooks, speaking topics, and marketing language.'},
+    {key:'people',      num:4, title:'People',                  color:'bg-green-50 text-green-700', prompt:'Who is sharp, trusted, future-focused, or worth following up with?'},
+    {key:'aiOpportunity',num:5,title:'AI / System Opportunity', color:'bg-purple-50 text-purple-700',prompt:'What could be improved with templates, automation, AI, or better organization?'},
+    {key:'followUp',    num:6, title:'Follow-Up Action',        color:'bg-slate-100 text-slate-700',prompt:'Who needs a message? What should be posted? What to save for later?'},
+  ];
+  BOXES.forEach(({key,num,title,color,prompt}) => {
+    const card = el('div', 'card p-5 space-y-2');
+    const hdr = el('div', 'flex items-center gap-2');
+    hdr.appendChild(el('span', `tag ${color}`, `${num}`));
+    hdr.appendChild(h('h2', 'font-bold text-slate-900', title));
+    card.appendChild(hdr);
+    card.appendChild(h('p', 'text-xs text-slate-500 leading-relaxed', prompt));
+    const ta = el('textarea', 'w-full mt-1 rounded-xl border border-slate-200 p-3 text-sm text-slate-800 bg-slate-50 focus:outline-none focus:ring-2 focus:ring-indigo-400 min-h-[100px]');
+    ta.placeholder = 'Quick notes here...';
+    ta.value = s[key] || '';
+    ta.dataset.field = key;
+    card.appendChild(ta);
+    frag.appendChild(card);
+  });
+  frag.appendChild(button('Copy This Session', 'w-full bg-indigo-600 text-white py-3 rounded-2xl font-semibold text-sm mt-1', 'copy-session'));
+  return frag;
+}
 
-  <script src="app.js"></script>
+function buildHistoryView() {
+  const frag = document.createDocumentFragment();
+  if (!sessions.length) {
+    const empty = el('div', 'card p-8 text-center');
+    empty.appendChild(h('p', 'text-slate-400 text-sm', 'No sessions yet.'));
+    frag.appendChild(empty);
+    return frag;
+  }
+  [...sessions].reverse().forEach(s => {
+    const card = el('details', 'card p-4');
+    const summary = el('summary', 'flex items-center justify-between');
+    const left = el('div', '');
+    left.appendChild(h('p', 'font-semibold text-slate-900 text-sm', s.sessionName || '(untitled session)'));
+    left.appendChild(h('p', 'text-xs text-slate-400', `${s.event||'—'}  ·  ${new Date(s.timestamp).toLocaleString()}`));
+    summary.appendChild(left);
+    summary.appendChild(h('span', 'text-slate-400 text-xs font-bold', '▼'));
+    card.appendChild(summary);
+    const body = el('div', 'mt-4 space-y-3');
+    const pre = el('pre', 'text-xs text-slate-700 whitespace-pre-wrap bg-slate-50 rounded-xl p-3 leading-relaxed');
+    pre.textContent = formatSession(s);
+    body.appendChild(pre);
+    const btnRow = el('div', 'flex gap-2 mt-3');
+    const cp = button('Copy', 'flex-1 bg-indigo-100 text-indigo-700 py-2 rounded-xl text-sm font-semibold', 'copy-session-history');
+    cp.dataset.sessionId = s.id;
+    const dl = button('Delete', 'flex-1 bg-red-50 text-red-600 py-2 rounded-xl text-sm font-semibold', 'delete-session');
+    dl.dataset.sessionId = s.id;
+    btnRow.appendChild(cp); btnRow.appendChild(dl);
+    body.appendChild(btnRow);
+    card.appendChild(body);
+    frag.appendChild(card);
+  });
+  return frag;
+}
+
+function buildExportView() {
+  const frag = document.createDocumentFragment();
+  const card = el('div', 'card p-5 space-y-4');
+  card.appendChild(h('p', 'text-xs font-bold text-indigo-600 uppercase tracking-widest', 'All Sessions Export'));
+  card.appendChild(h('p', 'text-xs text-slate-500', `${sessions.length} session(s) captured.`));
+  const ta = el('textarea', 'w-full rounded-xl border border-slate-200 p-3 text-xs text-slate-700 bg-slate-50 font-mono leading-relaxed min-h-[300px]');
+  ta.value = formatAllSessions(sessions);
+  ta.readOnly = true;
+  card.appendChild(ta);
+  const btnRow = el('div', 'flex flex-col gap-2 sm:flex-row');
+  btnRow.appendChild(button('Copy All to Clipboard', 'flex-1 bg-indigo-600 text-white py-3 rounded-2xl font-semibold text-sm', 'copy-all'));
+  btnRow.appendChild(button('Download as .txt', 'flex-1 bg-slate-900 text-white py-3 rounded-2xl font-semibold text-sm', 'download-txt'));
+  const synthCard = el('div', 'card bg-indigo-50 p-4 space-y-2 mt-2');
+  synthCard.appendChild(h('p', 'text-xs font-bold text-indigo-800 uppercase tracking-widest', 'AI Synthesis Prompt'));
+  synthCard.appendChild(h('p', 'text-xs text-indigo-700 leading-relaxed', 'Copy your export above, then paste it into Claude or ChatGPT with this prompt:'));
+  const promptBox = el('div', 'bg-white rounded-xl border border-indigo-200 p-3 text-xs text-indigo-900 font-mono leading-relaxed cursor-pointer');
+  promptBox.id = 'synthesis-prompt';
+  promptBox.textContent = 'You are a business intelligence analyst for a real estate professional.\nAnalyze these conference notes and identify:\n1. Top 3 repeated friction points (ranked by frequency)\n2. Top 3 repeated phrases that could become content hooks\n3. Top 3 trends worth tracking\n4. One high-priority follow-up action\n5. One AI/automation opportunity with the highest leverage\n\nBe specific. Use exact quotes from the notes. Keep each point to 2 sentences max.';
+  promptBox.title = 'Click to copy this prompt';
+  synthCard.appendChild(promptBox);
+  synthCard.appendChild(h('p', 'text-xs text-indigo-500 italic', 'Click the box above to copy the prompt.'));
+  card.appendChild(btnRow);
+  card.appendChild(synthCard);
+  frag.appendChild(card);
+  return frag;
+}
+
+document.getElementById('app').addEventListener('click', handleClick);
+document.getElementById('app').addEventListener('input', handleInput);
+
+function handleClick(e) {
+  const tab = e.target.closest('[data-tab]');
+  if (tab) { view = tab.dataset.tab; render(); return; }
+
+  if (e.target.closest('[data-action="new-session"]')) {
+    const active = getActive();
+    const s = newSession(active?.event || '', '');
+    sessions.push(s); saveSessions(sessions);
+    activeId = s.id; view = 'capture'; render(); return;
+  }
+  if (e.target.closest('[data-action="copy-session"]')) {
+    const s = getActive();
+    if (s) copyText(formatSession(s), e.target.closest('[data-action="copy-session"]'));
+    return;
+  }
+  const cpH = e.target.closest('[data-action="copy-session-history"]');
+  if (cpH) {
+    const s = sessions.find(x => x.id === parseInt(cpH.dataset.sessionId));
+    if (s) copyText(formatSession(s), cpH);
+    return;
+  }
+  const del = e.target.closest('[data-action="delete-session"]');
+  if (del) {
+    if (!confirm('Delete this session?')) return;
+    const id = parseInt(del.dataset.sessionId);
+    sessions = sessions.filter(s => s.id !== id);
+    if (activeId === id) activeId = sessions.length ? sessions[sessions.length-1].id : null;
+    saveSessions(sessions); render(); return;
+  }
+  if (e.target.closest('[data-action="copy-all"]')) {
+    copyText(formatAllSessions(sessions), e.target.closest('[data-action="copy-all"]')); return;
+  }
+  if (e.target.closest('[data-action="download-txt"]')) {
+    const blob = new Blob([formatAllSessions(sessions)], {type:'text/plain'});
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = `conference-intelligence-${new Date().toISOString().slice(0,10)}.txt`;
+    a.click(); URL.revokeObjectURL(url); return;
+  }
+  if (e.target.id === 'synthesis-prompt') {
+    copyText(e.target.textContent, e.target); return;
+  }
+}
+
+function handleInput(e) {
+  const ta = e.target.closest('textarea[data-field]');
+  if (ta) {
+    const s = getActive();
+    if (s) { s[ta.dataset.field] = ta.value; saveSessions(sessions); }
+    return;
+  }
+  const input = e.target.closest('input');
+  if (input) {
+    const s = getActive(); if (!s) return;
+    if (input.id === 'event-name') s.event = input.value;
+    if (input.id === 'session-name') s.sessionName = input.value;
+    saveSessions(sessions);
+  }
+}
+
+function el(tag, classes, text) {
+  const e = document.createElement(tag);
+  if (classes) e.className = classes;
+  if (text) e.textContent = text;
+  return e;
+}
+function h(tag, classes, text) { return el(tag, classes, text); }
+function button(text, classes, action) {
+  const b = el('button', classes, text);
+  b.dataset.action = action;
+  return b;
+}
+function labeledInput(label, id, value, placeholder) {
+  const wrap = el('div', '');
+  wrap.appendChild(h('label', 'text-xs font-semibold text-slate-600 block mb-1', label));
+  const input = document.createElement('input');
+  input.id = id; input.type = 'text'; input.value = value || ''; input.placeholder = placeholder || '';
+  input.className = 'w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-400';
+  wrap.appendChild(input);
+  return wrap;
+}
+async function copyText(text, btn) {
+  try {
+    await navigator.clipboard.writeText(text);
+    const orig = btn.textContent;
+    btn.textContent = 'Copied!';
+    setTimeout(() => { btn.textContent = orig; }, 1800);
+  } catch { prompt('Copy this text:', text); }
+}
+
+render();
+</script>
 </body>
 </html>
